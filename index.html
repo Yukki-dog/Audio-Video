@@ -226,8 +226,6 @@ function resetResult() {
     progress.style.width = "0%";
 }
 
-// Converts a CDN file into a Blob URL.
-// This avoids loading the core directly from another origin.
 async function toBlobURL(url, mimeType) {
     const response = await fetch(url);
 
@@ -283,7 +281,6 @@ async function loadFFmpeg() {
         console.log("[FFmpeg]", message);
     });
 
-    // Version matches the worker file in your repository.
     const coreBase =
         "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.9/dist/umd";
 
@@ -301,13 +298,11 @@ async function loadFFmpeg() {
 
     setStatus("Starting FFmpeg...");
 
+    // Important: no classWorkerURL here.
+    // Let ffmpeg.js create its default classic worker.
     await ffmpeg.load({
         coreURL: coreURL,
-        wasmURL: wasmURL,
-        classWorkerURL: new URL(
-            "./814.ffmpeg.js",
-            window.location.href
-        ).href
+        wasmURL: wasmURL
     });
 
     isLoaded = true;
