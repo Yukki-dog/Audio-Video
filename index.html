@@ -67,23 +67,6 @@ input[type="file"] { display: none; }
     overflow-wrap: anywhere;
 }
 
-.field-label {
-    display: block;
-    text-align: left;
-    margin: 22px 0 8px;
-    font-weight: 600;
-}
-
-select {
-    width: 100%;
-    padding: 13px;
-    border: 1px solid #dab8e0;
-    border-radius: 10px;
-    background: white;
-    color: #705375;
-    font-size: 15px;
-}
-
 button {
     width: 100%;
     padding: 14px;
@@ -181,19 +164,7 @@ audio {
 
     <input type="file" id="video" accept="video/*">
 
-    <label class="field-label" for="format">
-        Audio format
-    </label>
-
-    <select id="format">
-        <option value="mp3">MP3</option>
-        <option value="wav">WAV</option>
-        <option value="ogg">OGG</option>
-        <option value="flac">FLAC</option>
-        <option value="aac">AAC</option>
-    </select>
-
-    <button id="convert">Convert to audio</button>
+    <button id="convert">Convert to MP3</button>
 
     <div class="progress">
         <div class="progress-bar" id="progress"></div>
@@ -207,7 +178,7 @@ audio {
         <strong>Conversion completed! ✓</strong>
         <audio id="audio" controls></audio>
         <a class="download" id="download">
-            ↓ Download audio
+            ↓ Download MP3
         </a>
     </div>
 
@@ -222,7 +193,6 @@ audio {
 
 <script>
 const videoInput = document.getElementById("video");
-const formatInput = document.getElementById("format");
 const convertButton = document.getElementById("convert");
 
 const filename = document.getElementById("filename");
@@ -256,18 +226,36 @@ function resetResult() {
     progress.style.width = "0%";
 }
 
+// Converts a CDN file into a Blob URL.
+// This avoids loading the core directly from another origin.
+async function toBlobURL(url, mimeType) {
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        throw new Error(
+            "Could not download FFmpeg core: HTTP " + response.status
+        );
+    }
+
+    const blob = await response.blob();
+
+    return URL.createObjectURL(
+        new Blob([blob], { type: mimeType })
+    );
+}
+
 videoInput.addEventListener("change", () => {
     selectedFile = videoInput.files[0];
 
     if (!selectedFile) return;
 
     filename.textContent = selectedFile.name;
+
     resetResult();
     setStatus("Video selected! Ready to convert.");
 });
 
 async function loadFFmpeg() {
-
     if (isLoaded) return;
 
     setStatus("Loading FFmpeg... Please wait.");
@@ -295,27 +283,37 @@ async function loadFFmpeg() {
         console.log("[FFmpeg]", message);
     });
 
+    // Version matches the worker file in your repository.
     const coreBase =
-        "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd/";
+        "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.9/dist/umd";
+
+    setStatus("Downloading FFmpeg core...");
+
+    const coreURL = await toBlobURL(
+        coreBase + "/ffmpeg-core.js",
+        "text/javascript"
+    );
+
+    const wasmURL = await toBlobURL(
+        coreBase + "/ffmpeg-core.wasm",
+        "application/wasm"
+    );
+
+    setStatus("Starting FFmpeg...");
 
     await ffmpeg.load({
-
-        coreURL:
-            coreBase + "ffmpeg-core.js",
-
-        wasmURL:
-            coreBase + "ffmpeg-core.wasm",
-
-        classWorkerURL:
-            new URL("./814.ffmpeg.js", window.location.href).href
-
+        coreURL: coreURL,
+        wasmURL: wasmURL,
+        classWorkerURL: new URL(
+            "./814.ffmpeg.js",
+            window.location.href
+        ).href
     });
 
     isLoaded = true;
 }
 
 convertButton.addEventListener("click", async () => {
-
     if (!selectedFile) {
         setStatus("Please select a video first!");
         return;
@@ -324,24 +322,11 @@ convertButton.addEventListener("click", async () => {
     convertButton.disabled = true;
     resetResult();
 
-    let inputName = "input_video";
-    let outputName = null;
+    const inputName = "input_video";
+    const outputName = "output.mp3";
 
     try {
-
         await loadFFmpeg();
-
-        const format = formatInput.value;
-
-        const codecs = {
-            mp3: ["-c:a", "libmp3lame", "-b:a", "192k"],
-            wav: ["-c:a", "pcm_s16le"],
-            ogg: ["-c:a", "libvorbis", "-q:a", "5"],
-            flac: ["-c:a", "flac"],
-            aac: ["-c:a", "aac", "-b:a", "192k", "-f", "adts"]
-        };
-
-        outputName = "output." + format;
 
         setStatus("Reading video...");
 
@@ -359,7 +344,8 @@ convertButton.addEventListener("click", async () => {
             "-map", "0:a:0",
             "-sn",
             "-dn",
-            ...codecs[format],
+            "-c:a", "libmp3lame",
+            "-b:a", "192k",
             outputName
         ]);
 
@@ -369,7 +355,7 @@ convertButton.addEventListener("click", async () => {
             );
         }
 
-        setStatus("Preparing audio...");
+        setStatus("Preparing MP3...");
 
         const data = await ffmpeg.readFile(outputName);
 
@@ -377,17 +363,9 @@ convertButton.addEventListener("click", async () => {
             throw new Error("The output audio is empty.");
         }
 
-        const mimeTypes = {
-            mp3: "audio/mpeg",
-            wav: "audio/wav",
-            ogg: "audio/ogg",
-            flac: "audio/flac",
-            aac: "audio/aac"
-        };
-
         const blob = new Blob(
             [data],
-            { type: mimeTypes[format] }
+            { type: "audio/mpeg" }
         );
 
         audioURL = URL.createObjectURL(blob);
@@ -399,8 +377,7 @@ convertButton.addEventListener("click", async () => {
         );
 
         download.href = audioURL;
-        download.download = originalName + "." + format;
-        download.textContent = "↓ Download " + format.toUpperCase();
+        download.download = originalName + ".mp3";
 
         progress.style.width = "100%";
         result.style.display = "block";
@@ -408,7 +385,6 @@ convertButton.addEventListener("click", async () => {
         setStatus("Successfully converted! ✓");
 
     } catch (error) {
-
         console.error("CONVERSION ERROR:", error);
 
         setStatus(
@@ -416,23 +392,19 @@ convertButton.addEventListener("click", async () => {
         );
 
     } finally {
-
         if (ffmpeg && isLoaded) {
             try {
                 await ffmpeg.deleteFile(inputName);
             } catch (e) {}
 
-            if (outputName) {
-                try {
-                    await ffmpeg.deleteFile(outputName);
-                } catch (e) {}
-            }
+            try {
+                await ffmpeg.deleteFile(outputName);
+            } catch (e) {}
         }
 
         convertButton.disabled = false;
     }
 });
-
 </script>
 
 </body>
