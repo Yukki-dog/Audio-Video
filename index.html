@@ -4,7 +4,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Video to Audio Converter</title>
+<title>Audio Converter</title>
 
 <style>
 * { box-sizing: border-box; }
@@ -36,7 +36,30 @@ h1 { margin: 0 0 8px; }
 .subtitle {
     color: #a08da4;
     font-size: 14px;
-    margin-bottom: 28px;
+    margin-bottom: 25px;
+}
+
+.modes {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 20px;
+}
+
+.mode {
+    flex: 1;
+    padding: 12px 8px;
+    margin: 0;
+    border: 1px solid #dab8e0;
+    border-radius: 10px;
+    background: #faf7fb;
+    color: #705375;
+    font-size: 13px;
+}
+
+.mode.active {
+    background: #705375;
+    color: white;
+    border-color: #705375;
 }
 
 .upload {
@@ -145,24 +168,36 @@ audio {
 
 <div class="container">
 
-    <h1>Video to Audio ♫</h1>
+    <h1>Audio Converter ♫</h1>
 
-    <p class="subtitle">
+    <p class="subtitle" id="subtitle">
         Extract audio from your video easily ^^
     </p>
 
-    <label class="upload" for="video">
+    <div class="modes">
+        <button class="mode active" id="videoMode" type="button">
+            Video → MP3
+        </button>
+
+        <button class="mode" id="oggMode" type="button">
+            OGG → MP3
+        </button>
+    </div>
+
+    <label class="upload" for="file">
         <div class="upload-icon">♫</div>
-        <strong>Choose a video</strong>
+        <strong id="uploadTitle">Choose a video</strong>
+
         <p style="font-size:13px;color:#a08da4">
             Click here to upload a file
         </p>
+
         <div class="filename" id="filename">
             No file selected
         </div>
     </label>
 
-    <input type="file" id="video" accept="video/*">
+    <input type="file" id="file" accept="video/*">
 
     <button id="convert">Convert to MP3</button>
 
@@ -171,12 +206,13 @@ audio {
     </div>
 
     <div class="status" id="status">
-        Waiting for a video...
+        Waiting for a file...
     </div>
 
     <div class="result" id="result">
         <strong>Conversion completed! ✓</strong>
         <audio id="audio" controls></audio>
+
         <a class="download" id="download">
             ↓ Download MP3
         </a>
@@ -192,7 +228,7 @@ audio {
 <script src="./ffmpeg.js"></script>
 
 <script>
-const videoInput = document.getElementById("video");
+const fileInput = document.getElementById("file");
 const convertButton = document.getElementById("convert");
 
 const filename = document.getElementById("filename");
@@ -203,7 +239,14 @@ const result = document.getElementById("result");
 const audio = document.getElementById("audio");
 const download = document.getElementById("download");
 
+const videoMode = document.getElementById("videoMode");
+const oggMode = document.getElementById("oggMode");
+const subtitle = document.getElementById("subtitle");
+const uploadTitle = document.getElementById("uploadTitle");
+
 let selectedFile = null;
+let currentMode = "video";
+
 let ffmpeg = null;
 let isLoaded = false;
 let audioURL = null;
@@ -226,12 +269,68 @@ function resetResult() {
     progress.style.width = "0%";
 }
 
+function setMode(mode) {
+    currentMode = mode;
+
+    selectedFile = null;
+    fileInput.value = "";
+
+    filename.textContent = "No file selected";
+
+    resetResult();
+
+    if (mode === "video") {
+        videoMode.classList.add("active");
+        oggMode.classList.remove("active");
+
+        subtitle.textContent =
+            "Extract audio from your video easily ^^";
+
+        uploadTitle.textContent = "Choose a video";
+        fileInput.accept = "video/*";
+
+    } else {
+        oggMode.classList.add("active");
+        videoMode.classList.remove("active");
+
+        subtitle.textContent =
+            "Convert your OGG audio files to MP3 ^^";
+
+        uploadTitle.textContent = "Choose an OGG file";
+
+        fileInput.accept =
+            ".ogg,.oga,.opus,audio/ogg,audio/opus,audio/vorbis";
+    }
+
+    setStatus("Waiting for a file...");
+}
+
+videoMode.addEventListener("click", () => {
+    setMode("video");
+});
+
+oggMode.addEventListener("click", () => {
+    setMode("ogg");
+});
+
+fileInput.addEventListener("change", () => {
+    selectedFile = fileInput.files[0];
+
+    if (!selectedFile) return;
+
+    filename.textContent = selectedFile.name;
+
+    resetResult();
+    setStatus("File selected! Ready to convert.");
+});
+
 async function toBlobURL(url, mimeType) {
     const response = await fetch(url);
 
     if (!response.ok) {
         throw new Error(
-            "Could not download FFmpeg core: HTTP " + response.status
+            "Could not download FFmpeg core: HTTP " +
+            response.status
         );
     }
 
@@ -241,17 +340,6 @@ async function toBlobURL(url, mimeType) {
         new Blob([blob], { type: mimeType })
     );
 }
-
-videoInput.addEventListener("change", () => {
-    selectedFile = videoInput.files[0];
-
-    if (!selectedFile) return;
-
-    filename.textContent = selectedFile.name;
-
-    resetResult();
-    setStatus("Video selected! Ready to convert.");
-});
 
 async function loadFFmpeg() {
     if (isLoaded) return;
@@ -298,8 +386,6 @@ async function loadFFmpeg() {
 
     setStatus("Starting FFmpeg...");
 
-    // Important: no classWorkerURL here.
-    // Let ffmpeg.js create its default classic worker.
     await ffmpeg.load({
         coreURL: coreURL,
         wasmURL: wasmURL
@@ -310,20 +396,31 @@ async function loadFFmpeg() {
 
 convertButton.addEventListener("click", async () => {
     if (!selectedFile) {
-        setStatus("Please select a video first!");
+        setStatus(
+            currentMode === "video"
+                ? "Please select a video first!"
+                : "Please select an OGG file first!"
+        );
         return;
     }
 
     convertButton.disabled = true;
     resetResult();
 
-    const inputName = "input_video";
+    const extensionMatch =
+        selectedFile.name.match(/\.[a-z0-9]{1,8}$/i);
+
+    const extension = extensionMatch
+        ? extensionMatch[0].toLowerCase()
+        : ".bin";
+
+    const inputName = "input" + extension;
     const outputName = "output.mp3";
 
     try {
         await loadFFmpeg();
 
-        setStatus("Reading video...");
+        setStatus("Reading file...");
 
         const fileData = new Uint8Array(
             await selectedFile.arrayBuffer()
@@ -331,12 +428,17 @@ convertButton.addEventListener("click", async () => {
 
         await ffmpeg.writeFile(inputName, fileData);
 
-        setStatus("Extracting audio...");
+        setStatus(
+            currentMode === "video"
+                ? "Extracting audio..."
+                : "Converting OGG to MP3..."
+        );
 
         const exitCode = await ffmpeg.exec([
+            "-y",
             "-i", inputName,
-            "-vn",
             "-map", "0:a:0",
+            "-vn",
             "-sn",
             "-dn",
             "-c:a", "libmp3lame",
@@ -346,7 +448,7 @@ convertButton.addEventListener("click", async () => {
 
         if (exitCode !== 0) {
             throw new Error(
-                "FFmpeg could not convert this video."
+                "FFmpeg could not convert this file."
             );
         }
 
