@@ -41,19 +41,20 @@ h1 { margin: 0 0 8px; }
 
 .modes {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 20px;
 }
 
 .mode {
-    flex: 1;
-    padding: 12px 8px;
+    flex: 1 1 30%;
+    padding: 12px 6px;
     margin: 0;
     border: 1px solid #dab8e0;
     border-radius: 10px;
     background: #faf7fb;
     color: #705375;
-    font-size: 13px;
+    font-size: 12px;
 }
 
 .mode.active {
@@ -193,6 +194,7 @@ button:disabled {
     </p>
 
     <div class="modes">
+
         <button class="mode active" id="videoMode" type="button">
             Video → MP3
         </button>
@@ -200,10 +202,17 @@ button:disabled {
         <button class="mode" id="oggMode" type="button">
             OGG → MP3
         </button>
+
+        <button class="mode" id="audioVideoMode" type="button">
+            Audio → MP4
+        </button>
+
     </div>
 
     <label class="upload" for="file">
+
         <div class="upload-icon">♫</div>
+
         <strong id="uploadTitle">Choose videos</strong>
 
         <p style="font-size:13px;color:#a08da4">
@@ -213,11 +222,14 @@ button:disabled {
         <div class="filename" id="filename">
             No files selected
         </div>
+
     </label>
 
     <input type="file" id="file" accept="video/*" multiple>
 
-    <button id="convert">Convert to MP3</button>
+    <button id="convert">
+        Convert
+    </button>
 
     <div class="progress">
         <div class="progress-bar" id="progress"></div>
@@ -228,6 +240,7 @@ button:disabled {
     </div>
 
     <div class="result" id="result">
+
         <strong>Conversion results ✓</strong>
 
         <div id="resultsList"></div>
@@ -235,6 +248,7 @@ button:disabled {
         <button class="download-all" id="downloadAll" disabled>
             ↓ Download all (ZIP)
         </button>
+
     </div>
 
     <p class="note">
@@ -261,6 +275,8 @@ const downloadAll = document.getElementById("downloadAll");
 
 const videoMode = document.getElementById("videoMode");
 const oggMode = document.getElementById("oggMode");
+const audioVideoMode = document.getElementById("audioVideoMode");
+
 const subtitle = document.getElementById("subtitle");
 const uploadTitle = document.getElementById("uploadTitle");
 
@@ -272,10 +288,17 @@ let isLoaded = false;
 
 let convertedFiles = [];
 let zipURL = null;
+let currentFileIndex = 0;
+
+
+// STATUS
 
 function setStatus(message) {
     status.textContent = message;
 }
+
+
+// CLEANUP
 
 function resetResult() {
     result.style.display = "none";
@@ -296,6 +319,9 @@ function resetResult() {
     progress.style.width = "0%";
 }
 
+
+// MODES
+
 function setMode(mode) {
     currentMode = mode;
 
@@ -306,19 +332,22 @@ function setMode(mode) {
 
     resetResult();
 
+    videoMode.classList.toggle("active", mode === "video");
+    oggMode.classList.toggle("active", mode === "ogg");
+    audioVideoMode.classList.toggle("active", mode === "audioVideo");
+
     if (mode === "video") {
-        videoMode.classList.add("active");
-        oggMode.classList.remove("active");
 
         subtitle.textContent =
             "Extract audio from your video easily ^^";
 
         uploadTitle.textContent = "Choose videos";
+
         fileInput.accept = "video/*";
 
-    } else {
-        oggMode.classList.add("active");
-        videoMode.classList.remove("active");
+        convertButton.textContent = "Convert to MP3";
+
+    } else if (mode === "ogg") {
 
         subtitle.textContent =
             "Convert your OGG files to MP3 ^^";
@@ -327,6 +356,20 @@ function setMode(mode) {
 
         fileInput.accept =
             ".ogg,.oga,.opus,audio/ogg,audio/opus,audio/vorbis";
+
+        convertButton.textContent = "Convert to MP3";
+
+    } else {
+
+        subtitle.textContent =
+            "Turn audio into a video with a black screen ^^";
+
+        uploadTitle.textContent = "Choose audio files";
+
+        fileInput.accept =
+            "audio/*,.ogg,.oga,.opus,.mp3,.wav,.m4a,.aac,.flac";
+
+        convertButton.textContent = "Convert to MP4";
     }
 
     setStatus("Waiting for files...");
@@ -339,6 +382,13 @@ videoMode.addEventListener("click", () => {
 oggMode.addEventListener("click", () => {
     setMode("ogg");
 });
+
+audioVideoMode.addEventListener("click", () => {
+    setMode("audioVideo");
+});
+
+
+// FILE SELECTION
 
 fileInput.addEventListener("change", () => {
     selectedFiles = Array.from(fileInput.files);
@@ -357,6 +407,9 @@ fileInput.addEventListener("change", () => {
         " file(s) selected! Ready to convert."
     );
 });
+
+
+// FFmpeg
 
 async function toBlobURL(url, mimeType) {
     const response = await fetch(url);
@@ -396,11 +449,13 @@ async function loadFFmpeg() {
             Math.min(100, Math.round(value * 100))
         );
 
-        const currentPercent =
-            ((window.currentFileIndex || 0) + percent / 100) /
-            Math.max(selectedFiles.length, 1) * 100;
+        const total = Math.max(selectedFiles.length, 1);
 
-        progress.style.width = currentPercent + "%";
+        const overall =
+            ((currentFileIndex + percent / 100) / total) * 100;
+
+        document.getElementById("progress").style.width =
+            overall + "%";
     });
 
     ffmpeg.on("log", ({ message }) => {
@@ -432,6 +487,9 @@ async function loadFFmpeg() {
     isLoaded = true;
 }
 
+
+// RESULT DISPLAY
+
 function addResult(fileName, url) {
     const item = document.createElement("div");
     item.className = "file-result";
@@ -442,7 +500,7 @@ function addResult(fileName, url) {
     const link = document.createElement("a");
     link.href = url;
     link.download = fileName;
-    link.textContent = "↓ Download MP3";
+    link.textContent = "↓ Download";
 
     item.appendChild(name);
     item.appendChild(link);
@@ -454,14 +512,13 @@ function safeFileName(name) {
     return name.replace(/[\\/:*?"<>|]/g, "_");
 }
 
+
+// CONVERSION
+
 convertButton.addEventListener("click", async () => {
+
     if (selectedFiles.length === 0) {
         setStatus("Please select at least one file!");
-        return;
-    }
-
-    if (currentMode === "ogg" && !window.JSZip) {
-        setStatus("Could not load ZIP library. Check your internet connection.");
         return;
     }
 
@@ -474,12 +531,14 @@ convertButton.addEventListener("click", async () => {
     let errorCount = 0;
 
     try {
+
         await loadFFmpeg();
 
         for (let i = 0; i < selectedFiles.length; i++) {
+
             const file = selectedFiles[i];
 
-            window.currentFileIndex = i;
+            currentFileIndex = i;
 
             const extensionMatch =
                 file.name.match(/\.[a-z0-9]{1,8}$/i);
@@ -489,7 +548,19 @@ convertButton.addEventListener("click", async () => {
                 : ".bin";
 
             const inputName = "input_" + i + extension;
-            const outputName = "output_" + i + ".mp3";
+
+            const outputExtension =
+                currentMode === "audioVideo" ? ".mp4" : ".mp3";
+
+            const outputName = "output_" + i + outputExtension;
+
+            const originalName = file.name.replace(
+                /\.[^/.]+$/,
+                ""
+            );
+
+            const outputFileName =
+                safeFileName(originalName) + outputExtension;
 
             setStatus(
                 "Converting " + (i + 1) +
@@ -498,23 +569,62 @@ convertButton.addEventListener("click", async () => {
             );
 
             try {
+
                 const fileData = new Uint8Array(
                     await file.arrayBuffer()
                 );
 
                 await ffmpeg.writeFile(inputName, fileData);
 
-                const exitCode = await ffmpeg.exec([
-                    "-y",
-                    "-i", inputName,
-                    "-map", "0:a:0",
-                    "-vn",
-                    "-sn",
-                    "-dn",
-                    "-c:a", "libmp3lame",
-                    "-b:a", "192k",
-                    outputName
-                ]);
+                let command;
+
+                if (currentMode === "audioVideo") {
+
+                    // AUDIO → MP4 WITH BLACK SCREEN
+
+                    command = [
+                        "-y",
+
+                        "-f", "lavfi",
+                        "-i", "color=c=black:s=1280x720:r=30",
+
+                        "-i", inputName,
+
+                        "-map", "0:v:0",
+                        "-map", "1:a:0",
+
+                        "-c:v", "libx264",
+                        "-preset", "ultrafast",
+                        "-tune", "stillimage",
+                        "-pix_fmt", "yuv420p",
+
+                        "-c:a", "aac",
+                        "-b:a", "192k",
+
+                        "-shortest",
+                        "-movflags", "+faststart",
+
+                        outputName
+                    ];
+
+                } else {
+
+                    // VIDEO → MP3 OR OGG → MP3
+
+                    command = [
+                        "-y",
+                        "-i", inputName,
+                        "-map", "0:a:0",
+                        "-vn",
+                        "-sn",
+                        "-dn",
+                        "-c:a", "libmp3lame",
+                        "-b:a", "192k",
+                        outputName
+                    ];
+                }
+
+                const exitCode = await ffmpeg.exec(command);
 
                 if (exitCode !== 0) {
                     throw new Error("Conversion failed.");
@@ -523,23 +633,20 @@ convertButton.addEventListener("click", async () => {
                 const data = await ffmpeg.readFile(outputName);
 
                 if (!data || data.length === 0) {
-                    throw new Error("Empty output.");
+                    throw new Error("The output file is empty.");
                 }
+
+                const mimeType =
+                    currentMode === "audioVideo"
+                        ? "video/mp4"
+                        : "audio/mpeg";
 
                 const blob = new Blob(
                     [data],
-                    { type: "audio/mpeg" }
+                    { type: mimeType }
                 );
 
                 const url = URL.createObjectURL(blob);
-
-                const originalName = file.name.replace(
-                    /\.[^/.]+$/,
-                    ""
-                );
-
-                const outputFileName =
-                    safeFileName(originalName) + ".mp3";
 
                 convertedFiles.push({
                     name: outputFileName,
@@ -552,19 +659,22 @@ convertButton.addEventListener("click", async () => {
                 successCount++;
 
             } catch (error) {
+
                 console.error("FILE ERROR:", file.name, error);
 
                 const item = document.createElement("div");
                 item.className = "file-result";
 
                 item.textContent =
-                    "✗ " + file.name + " — conversion failed";
+                    "✗ " + file.name +
+                    " — " + (error.message || "Conversion failed");
 
                 resultsList.appendChild(item);
 
                 errorCount++;
 
             } finally {
+
                 try {
                     await ffmpeg.deleteFile(inputName);
                 } catch (e) {}
@@ -572,6 +682,7 @@ convertButton.addEventListener("click", async () => {
                 try {
                     await ffmpeg.deleteFile(outputName);
                 } catch (e) {}
+
             }
         }
 
@@ -587,6 +698,7 @@ convertButton.addEventListener("click", async () => {
         );
 
     } catch (error) {
+
         console.error("CONVERSION ERROR:", error);
 
         setStatus(
@@ -594,34 +706,53 @@ convertButton.addEventListener("click", async () => {
         );
 
     } finally {
+
         convertButton.disabled = false;
+
     }
 });
 
+
+// DOWNLOAD ALL AS ZIP
+
 downloadAll.addEventListener("click", async () => {
+
     if (convertedFiles.length === 0) return;
+
+    if (!window.JSZip) {
+        setStatus(
+            "ZIP library not loaded. Check your internet connection."
+        );
+        return;
+    }
 
     downloadAll.disabled = true;
     downloadAll.textContent = "Creating ZIP...";
 
     try {
-        if (!window.JSZip) {
-            throw new Error("ZIP library not loaded.");
-        }
 
         const zip = new JSZip();
+        const usedNames = new Set();
 
         convertedFiles.forEach((file, index) => {
+
             let name = file.name;
 
-            if (
-                convertedFiles.filter(f => f.name === name).length > 1
-            ) {
-                name = name.replace(
-                    /\.mp3$/i,
-                    "_" + (index + 1) + ".mp3"
-                );
+            if (usedNames.has(name)) {
+
+                const extension = name.match(/\.[^.]+$/)?.[0] || "";
+                const base = name.replace(/\.[^.]+$/, "");
+
+                let number = 2;
+
+                while (usedNames.has(base + "_" + number + extension)) {
+                    number++;
+                }
+
+                name = base + "_" + number + extension;
             }
+
+            usedNames.add(name);
 
             zip.file(name, file.blob);
         });
@@ -637,22 +768,28 @@ downloadAll.addEventListener("click", async () => {
         zipURL = URL.createObjectURL(zipBlob);
 
         const link = document.createElement("a");
+
         link.href = zipURL;
-        link.download = "converted_audio.zip";
+        link.download = "converted_files.zip";
 
         document.body.appendChild(link);
         link.click();
         link.remove();
 
     } catch (error) {
+
         console.error("ZIP ERROR:", error);
+
         setStatus("ZIP error: " + error.message);
 
     } finally {
+
         downloadAll.disabled = false;
         downloadAll.textContent = "↓ Download all (ZIP)";
+
     }
 });
+
 </script>
 
 </body>
